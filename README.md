@@ -1,9 +1,50 @@
 # Figgie: softmax vs sparse PPO
 
-A pure-JAX implementation of the card-trading game Figgie, plus a PPO agent whose only varying part is the
-head that turns logits into probabilities: softmax, entmax-1.5 or sparsemax (alpha-entmax). The repo includes
-the environment, a zoo of heuristic bots, behaviour cloning, PPO training, and the evaluation tools used to
-compare the heads: cross-play, exploitability lower bounds, and per-trade profit attribution.
+**Write-up:** [Learning what not to do: Sparsity in Figgie](https://goncaloduarte125.github.io/blog/2026/figgie-sparsity/)
+
+Softmax gives every legal action some probability. Sparse heads (α-entmax) can assign exact zeros and rule
+actions out. This repo asks whether that helps a PPO agent trade in Figgie, a four-player card market with
+hidden information, as the action space grows from 97 to 1,937 actions. The only part of the agent that changes
+is the head that turns logits into probabilities: **softmax**, **entmax-1.5** or **sparsemax**.
+
+It is a pure-JAX implementation of the game, plus a zoo of heuristic bots, behaviour cloning, PPO with
+prioritised fictitious self-play, and the evaluation tools used to compare the heads: cross-play,
+exploitability lower bounds, and per-trade profit attribution.
+
+## Results
+
+**Sparsity helps on both fronts: the strongest trader (entmax-1.5) and the hardest to exploit (sparsemax) both
+have sparse heads. Softmax is neither.**
+
+- **Entmax-1.5 is the strongest trader.** It beats softmax against fixed bots at every market size and in both
+  matchups, by $5–7/game on the mixed bot table:
+
+  | Market | Actions | Softmax | Entmax-1.5 |
+  | --- | --- | --- | --- |
+  | 10 prices | 97 | $7.3 | **$12.8** |
+  | 30 prices | 257 | $10.2 | **$17.3** |
+  | 120 prices | 977 | $13.4 | **$20.2** |
+  | 30 prices + 1,680 decoys | 1,937 | $10.0 | **$16.7** |
+
+  *Median profit per game over five seeds against one FairValue, one Bayesian and one MarketMaker bot.*
+
+- **It is not just a colder softmax.** Cooling softmax to its best tuned temperature (T = 0.35) still leaves
+  entmax ahead by $4.4/game on the mixed table, with all 35 paired comparisons in entmax's favour. At the same
+  table, entmax beats cooled softmax by $12.3/game, and leads in 25 of 25 seed pairs.
+- **The policies really are sparse.** At 30 prices, entmax keeps about 33 of 167 legal actions in support and
+  puts 25% on its favourite action. Softmax spreads over all 157 and peaks at 7%.
+- **Decoys exposed a failure mode, and a fix.** Once a sparse head gives a useless action zero probability, the
+  imitation loss stops pushing on it, and later updates can revive it. A margin on undemonstrated actions
+  (`--bc-margin`) cuts money burned on decoys from $9.5–13.6 to $0.0–0.3 per game. With the fix, entmax beats
+  cooled softmax in 45 of 45 padded comparisons, up from 23.
+- **Sparsemax is the hardest to exploit.** A trained attacker earns less against sparsemax than against softmax
+  in every tested market. Training against a shared league of all three heads cuts its best attacker to
+  **$4.1/game**, versus $16.3 for softmax and $17.5 for entmax-1.5.
+- **Entmax-1.5's exploitability persists.** It is the most exploitable head at every size, and doubling
+  training to 100M steps does not close the gap.
+
+The exponent α moves a policy between these two ends: ruling actions out lets entmax concentrate on profitable
+trades, while stronger sparsity plus league training leaves opponents fewer stray quotes to exploit.
 
 ## Layout
 
